@@ -6,6 +6,7 @@ evolución del sistema. Formato basado en Keep a Changelog.
 ---
 
 ## Cambios Realizados
+- [2026-11-12] [commit] e2bd4ed feat(field): field-hardening from Kali 2026-11-12 audit
 - [2026-11-12] [auto] Sincronización automática de archivos modificados: .pytest_cache/v/cache/nodeids
 
 ### 2026-11-12 - Auditoria de campo Kali (ALEXANDRA) y tooling ath9k
