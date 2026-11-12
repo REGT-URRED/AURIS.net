@@ -57,6 +57,14 @@ Seguimiento del estado de tareas con alto contraste visual.
 - [ ] Evaluar backend PyUSB para `WirelessTransceiver`
 - [ ] Agregar CI Linux que corra `pytest` y `bash scripts/contextbase.sh status`
 - [ ] Validar `setup.sh` completo en Kali limpia con el bundle regenerado
+- [x] Campo 2026-11-12: `monitor control` -> `monitor none` (causa real de capturas vacias en ath9k)
+- [x] Campo 2026-11-12: `--rcascan` eliminado (hcxdumptool 7 rechaza `--rcascan` + `-w`)
+- [x] Campo 2026-11-12: lockout WPS ya no vacia la bateria (se conservan captura y crack PSK)
+- [x] Campo 2026-11-12: tuner de canal por `iw set channel` (airodump `-c` mata RX en QCA9565)
+- [x] Campo 2026-11-12: `doctor` reporta canal actual de la radio
+- [x] Campo 2026-11-12: nuevos `auris broadcom --pcap`, `pcap_ie.py`, `fieldlease.py`
+- [x] Campo 2026-11-12: guardian con health-check de enlace (y lease activo manda, no toca)
+- [x] Campo 2026-11-12: despliegue campo verificado (doctor 19 OK / 0 ERROR en Kali)
 
 ---
 

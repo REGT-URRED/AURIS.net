@@ -1,0 +1,29 @@
+{
+  "files": {
+    "AGENTS.md": {
+      "hash": "eeb540342af9f96b16e5d12ad05a9edf561b2c68bdb7b00f0f1579a131b59357",
+      "mtime": "2026-11-12T01:33:52.381Z"
+    },
+    "CLAUDE.md": {
+      "hash": "40e30f3c950163d03189a4ec053ce48d2c58760253b091ebf26845437400b625",
+      "mtime": "2026-11-12T01:33:52.381Z"
+    },
+    ".cursorrules": {
+      "hash": "40e30f3c950163d03189a4ec053ce48d2c58760253b091ebf26845437400b625",
+      "mtime": "2026-11-12T01:33:52.397Z"
+    },
+    ".windsurfrules": {
+      "hash": "40e30f3c950163d03189a4ec053ce48d2c58760253b091ebf26845437400b625",
+      "mtime": "2026-11-12T01:33:52.397Z"
+    },
+    ".gemini/rules/contextbase.md": {
+      "hash": null,
+      "mtime": null
+    },
+    ".agents/rules/contextbase.md": {
+      "hash": null,
+      "mtime": null
+    }
+  },
+  "created": "2026-11-12T01:33:52.387Z"
+}

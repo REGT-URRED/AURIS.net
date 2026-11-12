@@ -274,3 +274,134 @@ def scan_firmware(target: str) -> List[YaraMatch]:
             f"yara falló (rc={process.returncode}): {_tail(process.stderr)}"
         )
     return parse_yara_output(process.stdout)
+
+# ── Evaluacion pasiva desde capturas (sin inyeccion, sin asociacion) ─────────
+#
+# Constantes tomadas del upstream vendorizado (MIT), para que la evidencia se
+# interprete con exactamente los mismos criterios que broadcom_fingerprint.py.
+BROADCOM_IE_PREFIX = bytes.fromhex("00101802")
+WPS_IE_PREFIX = b"\x00\x50\xf2\x04"
+FIXED_WPS_UUID = bytes.fromhex("000102030405060708090a0b0c0d0ebb")
+WPS_TEXT_ATTRIBUTES = {
+    0x1011: "device_name",
+    0x1021: "vendor",
+    0x1023: "model",
+    0x1024: "model_number",
+    0x1042: "serial_number",
+}
+
+
+@dataclass(frozen=True)
+class CaptureAssessment:
+    """Veredicto pasivo sobre un AP visto en una captura."""
+
+    bssid: str
+    ssid: str
+    channel: int
+    wps_advertised: bool
+    vendor: str
+    model: str
+    model_number: str
+    device_name: str
+    serial_number: str
+    broadcom_evidence: Tuple[str, ...]
+    rsn_present: bool
+    wpa_present: bool
+
+    @property
+    def assessment(self) -> str:
+        if self.broadcom_evidence:
+            return "BROADCOM_SDK_EVIDENCE"
+        if not self.wps_advertised:
+            return "WPS_NOT_ADVERTISED"
+        return "NO_BROADCOM_EVIDENCE"
+
+
+def _parse_wps_attributes(data: bytes) -> Tuple[Dict[str, str], set]:
+    """Atributos WPS del IE 221 (mismo criterio que upstream)."""
+    identity: Dict[str, str] = {}
+    evidence: set = set()
+    offset = 0
+    while offset + 4 <= len(data):
+        kind = int.from_bytes(data[offset : offset + 2], "big")
+        length = int.from_bytes(data[offset + 2 : offset + 4], "big")
+        offset += 4
+        end = offset + length
+        if end > len(data):
+            break
+        value = data[offset:end]
+        offset = end
+        name = WPS_TEXT_ATTRIBUTES.get(kind)
+        if name is not None:
+            rendered = value.rstrip(b"\x00").decode("utf-8", errors="replace").strip()
+            if rendered:
+                identity[name] = rendered
+        if kind in {0x1047, 0x1048} and value == FIXED_WPS_UUID:
+            evidence.add("broadcom_fixed_wps_uuid")
+    characteristic = sum(
+        (
+            identity.get("vendor", "").casefold() == "broadcom",
+            identity.get("model", "").casefold() in {"broadcom", "broadcomap"},
+            identity.get("model_number") in {"1234", "123456"},
+            identity.get("device_name", "").casefold() == "broadcomap",
+        )
+    )
+    if characteristic >= 2:
+        evidence.add("broadcom_wps_identity_defaults")
+    return identity, evidence
+
+
+def assess_capture(path: str) -> List[CaptureAssessment]:
+    """Evalua pasivamente los APs de una captura (pcap radiotap).
+
+    No toca el aire: lee IEs de beacons/probe-responses ya capturados y aplica
+    los mismos criterios de evidencia que el upstream (IE Broadcom de 9 bytes,
+    UUID WPS fijo, identidad WPS por defecto de Broadcom).
+    """
+    from .pcap_ie import iter_beacons
+
+    assessments: Dict[str, CaptureAssessment] = {}
+    best: Dict[str, Tuple[int, int]] = {}
+    for frame in iter_beacons(path):
+        # Un mismo AP puede emitir beacons con SSID oculto (SSID IE vacio):
+        # nos quedamos con el frame mas rico (SSID presente + mas IEs).
+        score = (1 if frame.ssid else 0, len(frame.elements))
+        previous = best.get(frame.bssid)
+        if previous is not None and previous >= score:
+            continue
+        best[frame.bssid] = score
+        identity: Dict[str, str] = {}
+        evidence: set = set()
+        wps_advertised = False
+        rsn_present = False
+        wpa_present = False
+        for element_id, contents in frame.elements:
+            if element_id == 48:
+                rsn_present = True
+            elif element_id == 221:
+                if len(contents) == 9 and contents.startswith(BROADCOM_IE_PREFIX):
+                    evidence.add("broadcom_proprietary_ie")
+                if contents.startswith(WPS_IE_PREFIX):
+                    wps_advertised = True
+                    parsed, wps_evidence = _parse_wps_attributes(
+                        contents[len(WPS_IE_PREFIX) :]
+                    )
+                    identity.update(parsed)
+                    evidence.update(wps_evidence)
+                elif contents.startswith(b"\x00\x50\xf2\x01"):
+                    wpa_present = True
+        assessments[frame.bssid] = CaptureAssessment(
+            bssid=frame.bssid,
+            ssid=frame.ssid,
+            channel=frame.channel,
+            wps_advertised=wps_advertised,
+            vendor=identity.get("vendor", "Unknown"),
+            model=identity.get("model", "Unknown"),
+            model_number=identity.get("model_number", "Unknown"),
+            device_name=identity.get("device_name", "Unknown"),
+            serial_number=identity.get("serial_number", "Unknown"),
+            broadcom_evidence=tuple(sorted(evidence)),
+            rsn_present=rsn_present,
+            wpa_present=wpa_present,
+        )
+    return sorted(assessments.values(), key=lambda item: item.ssid.lower())

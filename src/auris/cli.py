@@ -436,6 +436,9 @@ def broadcom_command(
     firmware: Optional[str] = typer.Option(
         None, "--firmware", help="Archivo o directorio de firmware para YARA"
     ),
+    pcap: Optional[str] = typer.Option(
+        None, "--pcap", help="Captura .pcap (radiotap) para evaluacion pasiva Broadcom/WPS"
+    ),
     debug_assoc: bool = typer.Option(
         False,
         "--debug-assoc",
@@ -453,7 +456,7 @@ def broadcom_command(
 
     from .broadcom import BroadcomError, fingerprint, lookup, scan_firmware
 
-    chosen = sum(bool(value) for value in (lookup_vendor, firmware, interface or ssid))
+    chosen = sum(bool(value) for value in (lookup_vendor, firmware, pcap, interface or ssid))
     if chosen == 0:
         console.print(
             "[yellow][WARN][/yellow] Elegí un modo: --lookup, --firmware o --interface/--ssid"
@@ -462,10 +465,54 @@ def broadcom_command(
         raise typer.Exit(1)
     if chosen > 1:
         console.print(
-            "[red][ERR][/red] Los modos --lookup, --firmware y --interface/--ssid"
+            "[red][ERR][/red] Los modos --lookup, --firmware, --pcap y --interface/--ssid"
             " son mutuamente excluyentes"
         )
         raise typer.Exit(1)
+
+    if pcap:
+        from .broadcom import assess_capture
+
+        try:
+            assessments = assess_capture(pcap)
+        except (OSError, ValueError) as exc:
+            console.print(f"[red][ERR][/red] {exc}")
+            raise typer.Exit(1)
+        if not assessments:
+            console.print("[yellow][WARN][/yellow] La captura no contiene beacons utilizables.")
+            raise typer.Exit(0)
+        table = Table(show_header=True, header_style="bold cyan")
+        table.add_column("SSID")
+        table.add_column("BSSID", style="dim")
+        table.add_column("Ch")
+        table.add_column("WPS")
+        table.add_column("Vendor / Model")
+        table.add_column("Veredicto")
+        table.add_column("Evidencia Broadcom", style="dim")
+        for item in assessments:
+            if item.assessment == "BROADCOM_SDK_EVIDENCE":
+                mark = "[green]SI[/green]"
+            elif item.assessment == "WPS_NOT_ADVERTISED":
+                mark = "[yellow]no[/yellow]"
+            else:
+                mark = "[dim]no[/dim]"
+            table.add_row(
+                item.ssid,
+                item.bssid.upper(),
+                str(item.channel),
+                mark,
+                f"{item.vendor} {item.model}",
+                item.assessment,
+                ", ".join(item.broadcom_evidence) or "-",
+            )
+        console.print(
+            Rule("[bold cyan]Evaluacion pasiva Broadcom/WPS (captura)[/bold cyan]", style="cyan")
+        )
+        console.print(table)
+        console.print(
+            "  [dim]Evidencia de familia de implementacion; no prueba explotabilidad.[/dim]"
+        )
+        raise typer.Exit(0)
 
     if lookup_vendor:
         try:
@@ -583,6 +630,14 @@ def run_all(
     target_bssid: Optional[str] = typer.Option(
         None, help="Auditar solo este BSSID (omitir scan)"
     ),
+    target_channel: Optional[int] = typer.Option(
+        None,
+        "--target-channel",
+        help="Canal conocido del objetivo (atestacion del operador; evita depender del scan)",
+    ),
+    target_ssid: Optional[str] = typer.Option(
+        "", "--target-ssid", help="SSID conocido del objetivo (atestacion del operador)"
+    ),
     force_roe: bool = typer.Option(
         False,
         "--force-roe",
@@ -694,6 +749,9 @@ def run_all(
     console.print(Rule("[bold cyan]Paso 1/4 — Modo Monitor[/bold cyan]", style="cyan"))
     mon_iface = None
     nm_touched = False
+    # Field lab: propio lease para el guardian out-of-band (tumba NetworkManager propio)
+    from . import fieldlease
+    fieldlease.acquire()
 
     try:
         if not dry_run:
@@ -737,26 +795,47 @@ def run_all(
         )
 
         if target_bssid:
-            console.print(f"  [dim]Target fijo: {target_bssid}[/dim]")
-            raw_targets = [
-                {
-                    "bssid": target_bssid,
-                    "ssid": "TARGET",
-                    "channel": 6,
-                    "encryption": "WPA2",
-                    "wps_enabled": True,
-                    "wps_version": "1.0",
-                    "wps_locked": False,
-                    "wpa3_supported": False,
-                    "dpp_supported": False,
-                    "oui": target_bssid.replace(":", "")[:6],
-                    "signal_strength": -60,
-                    "brand": "?",
-                    "clients": 0,
-                    "beacons": 0,
-                    "data_frames": 0,
-                }
-            ]
+            if target_channel:
+                # Operador atesta canal/SSID: la radio puede no ver el AP (canal
+                # distinto al suyo) y aun asi el objetivo es valido.
+                console.print(
+                    f"  [dim]Target fijo: {target_bssid} (canal {target_channel}, atestado por el operador)[/dim]"
+                )
+                raw_targets = [
+                    {
+                        "bssid": target_bssid,
+                        "ssid": target_ssid or f"[Hidden-{target_bssid[-5:]}]",
+                        "channel": int(target_channel),
+                        "encryption": "WPA2",
+                        "wps_enabled": True,
+                        "wps_version": "1.0",
+                        "wps_locked": False,
+                        "wpa3_supported": False,
+                        "dpp_supported": False,
+                        "oui": target_bssid.replace(":", "")[:6],
+                        "signal_strength": -60,
+                        "brand": "?",
+                        "clients": 0,
+                        "beacons": 0,
+                        "data_frames": 0,
+                    }
+                ]
+            else:
+                console.print(
+                    f"  [dim]Target fijo: {target_bssid} — resuelto por pasada de scan ({scan_duration}s)[/dim]"
+                )
+                scanned = scan_networks(scan_iface, scan_duration)
+                raw_targets = [
+                    t
+                    for t in scanned
+                    if str(t.get("bssid", "")).upper() == target_bssid.upper()
+                ]
+                if not raw_targets:
+                    console.print(
+                        f"[red][ERR][/red] {target_bssid} no visible en este aire durante el scan — "
+                        "abortando (usa --target-channel si el canal lo confirma el operador)"
+                    )
+                    raise typer.Exit(1)
         else:
             console.print(
                 f"  Escaneando en [cyan]{scan_iface}[/cyan] durante [cyan]{scan_duration}s[/cyan]..."
@@ -1042,6 +1121,10 @@ def run_all(
             disable_monitor_mode(
                 mon_iface or iface, original_iface=iface, ensure_nm=True
             )
+        try:
+            fieldlease.release()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

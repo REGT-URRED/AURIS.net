@@ -68,8 +68,19 @@ def decide_path(
         return path
 
     if target.wps_locked:
-        path.append("DETECT_WPS_LOCKOUT")
-        # If locked, brute force is not viable, skip to EOL
+        # Lockout confirmado: se retiran SOLO los vectores WPS (PIN/pixie).
+        # El material capturable (PMKID/handshake) y el crack offline no
+        # dependen de WPS: sin ellos la auditoria se queda sin bateria valida.
+        path.extend(
+            [
+                "DETECT_WPS_LOCKOUT",
+                "CAPTURE_PMKID",
+                "CAPTURE_HANDSHAKE",
+                "PSK_DEFAULTS",
+                "PSK_SSID_LOGIC",
+                "PSK_ROCKYOU",
+            ]
+        )
     elif target.wps_enabled and profile.pin_class != "unknown":
         path.extend(
             [

@@ -6,6 +6,7 @@ permisos y configuración necesarios antes de iniciar una auditoría.
 No requiere internet. Funciona 100% offline.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -96,6 +97,17 @@ def check_wifi_interfaces() -> List[CheckResult]:
                 else:
                     results.append(CheckResult(f"  {iface}", "warn",
                         "Modo monitor no confirmado — verificar manualmente"))
+
+                # Canal actual: en adaptadores que no saltan de canal
+                # (ath9k QCA9565) solo se captura el canal de asociacion.
+                channel = None
+                match = re.search(r"channel\s+(\d+)", phy_out.stdout or "")
+                if match:
+                    channel = int(match.group(1))
+                if channel:
+                    results.append(CheckResult(f"  {iface} canal", "ok",
+                        f"Canal actual {channel} — solo se captura este canal "
+                        f"(adaptadores ath9k no saltan de canal en monitor)"))
     except Exception as e:
         results.append(CheckResult("WiFi Interface", "error", str(e)))
 

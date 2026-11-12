@@ -375,6 +375,23 @@ def _airodump_round(
             os.remove(f)
         except OSError:
             pass
+
+    # Channel reality (Kali 2026.3, Atheros QCA9565/ath9k): la radio entra en
+    # monitor heredando un canal obsoleto (p.ej. 10) y no recibe en el canal
+    # del objetivo hasta que se afina con iw (nl80211). El ioctl legacy que
+    # usa airodump con -c deja la recepcion muerta en este adaptador: por eso
+    # se afina con iw y se captura SIN -c.
+    from .monitor import get_current_channel, set_channel
+
+    current = get_current_channel(iface)
+    if target.channel and (current is None or int(target.channel) != current):
+        if not set_channel(iface, int(target.channel)):
+            console.print(
+                f"  [yellow][CAPTURE] no se pudo afinar la radio en el canal "
+                f"{target.channel} (estaba en {current})[/yellow]"
+            )
+            return False
+
     try:
         proc = subprocess.Popen(
             [
@@ -497,9 +514,11 @@ def _hcx_capture(
         pcap_path,
         "-c",
         _channel_arg(target.channel),
-        "--rcascan=p",
         f"--tot={tot_min}",
     ]
+    # hcxdumptool >= 7.0 rechaza la combinacion "--rcascan" + "-w"
+    # ("combination of --rcascan and -w is not allowed"): --rcascan es solo
+    # para escanear sin escribir salida, asi que se omite al capturar.
     bpf = _target_bpf(target, run_dir, prefix)
     if bpf:
         cmd.append(f"--bpf={bpf}")

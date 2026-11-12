@@ -5,6 +5,33 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../s
 
 from auris.wordlists import quick_check, deep_count, find_rockyou
 from auris.wids import WIDSSensor
+import auris.fieldlease as fieldlease
+
+
+def test_field_lease_acquire_release(tmp_path, monkeypatch):
+    lease = tmp_path / "radio.lease"
+    monkeypatch.setattr(fieldlease, "LEASE_PATH", str(lease))
+    assert fieldlease.acquire() is True
+    content = lease.read_text(encoding="ascii")
+    assert content.startswith("expire=")
+    assert int(content.strip().split("=")[1]) > 0
+    assert _thread_is_alive(fieldlease) is True
+    fieldlease.release()
+    assert not lease.exists()
+
+
+def test_field_lease_blocked_path_no_raise(tmp_path, monkeypatch):
+    # A regular file where the parent directory should be makes makedirs fail (OSError)
+    blocker = tmp_path / "blocker"
+    blocker.write_text("file, not a directory")
+    monkeypatch.setattr(fieldlease, "LEASE_PATH", str(blocker / "radio.lease"))
+    assert fieldlease.acquire() is False
+    assert fieldlease._write(999) is False
+
+
+def _thread_is_alive(mod):
+    t = mod._thread
+    return bool(t and t.is_alive())
 
 
 def test_quick_check_missing(tmp_path):

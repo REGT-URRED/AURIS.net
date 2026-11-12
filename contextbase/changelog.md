@@ -6,6 +6,32 @@ evolución del sistema. Formato basado en Keep a Changelog.
 ---
 
 ## Cambios Realizados
+- [2026-11-12] [auto] Sincronización automática de archivos modificados: .pytest_cache/v/cache/nodeids
+
+### 2026-11-12 - Auditoria de campo Kali (ALEXANDRA) y tooling ath9k
+
+- `monitor.py`: `iw {iface} set monitor none` (antes `control`: el driver ath9k
+  entrega cero tramas con `control`; causa real de "no visible" en el primer
+  run). Nuevo `get_current_channel()` / `set_channel()` (nl80211).
+- `runner.py`: retirado `--rcascan=p` (hcxdumptool >= 7 rechaza `--rcascan`
+  junto con `-w`); captura airodump afinada por `iw set channel` y SIN `-c`
+  (el ioctl legacy deja la RX muerta en QCA9565).
+- `cli.py`: `--target-channel` / `--target-ssid` para objetivos fuera del scan.
+- `doctor.py`: reporta el canal actual de la radio (limitacion ath9k visible
+  antes de auditar).
+- `decision_engine.py`: lockout WPS ahora conserva CAPTURE_PMKID/
+  CAPTURE_HANDSHAKE/PSK_* (retira solo vectores WPS; hallazgo de campo).
+- `broadcom.py` + nuevo `pcap_ie.py`: evaluacion pasiva Broadcom/WPS desde
+  pcap radiotap (parser propio, sin scapy en AURIS). Comando:
+  `auris broadcom --pcap <captura>`.
+- `fieldlease.py`: lease de radio para que el guardian no pelee una captura.
+- `scripts/auris_guardian.sh`: health-check de enlace de gestion (NM restart +
+  `nmcli con up` si wlan0 no reasocia en 60 s); el lease activo NO se salta.
+- `scripts/auris_lab.sh`, `scripts/auris_lab_setup.sh`: instalacion de
+  one-shot en Kali + accesos directos .desktop.
+- Resultado campo: ALEXANDRA NO_BROADCOM_EVIDENCE (pasivo y upstream
+  INCONCLUSIVE por deauth a STAs desconocidas); WPS lockout confirmado
+  (cero intentos); PMKID en curso. Tests: 166 passed, 14 skipped.
 
 ### 2026-10-22 — Cadena de evaluación secuencial (`BROADCOM_EVAL`)
 

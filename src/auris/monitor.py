@@ -136,7 +136,10 @@ def _enable_manual(iface: str) -> Optional[str]:
         return None
     steps = [
         (["ip", "link", "set", iface, "down"],           "Bajar interfaz"),
-        (["iw", iface, "set", "monitor", "control"],     "Configurar modo monitor"),
+        # "monitor none" (no "monitor control"): con "control" el driver ath9k
+        # entrega CERO tramas y todo el escaneo sale vacio. Upstream broadcom-wps
+        # usa "monitor none" y es lo que funciona en QCA9565/ath9k.
+        (["iw", iface, "set", "monitor", "none"],        "Configurar modo monitor"),
         (["ip", "link", "set", iface, "up"],             "Subir interfaz"),
     ]
     for cmd, desc in steps:
@@ -294,6 +297,13 @@ def disable_monitor_mode(mon_iface: str, original_iface: Optional[str] = None,
     else:
         console.print("  [red][ERR] La red podría seguir caída — aplica recuperación manual (ver arriba).[/red]")
     return ok
+
+
+def get_current_channel(iface: str) -> Optional[int]:
+    """Canal actual de la radio (None si no se puede leer)."""
+    _, out, _ = _run(["iw", "dev", iface, "info"], timeout=8)
+    match = re.search(r"channel\s+(\d+)", out or "")
+    return int(match.group(1)) if match else None
 
 
 def set_channel(iface: str, channel: int) -> bool:

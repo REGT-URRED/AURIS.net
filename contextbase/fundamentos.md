@@ -213,3 +213,15 @@ Reglas de convivencia:
 
 *Documento mantenido a mano. ContextBase v1.0.0 (vendorizado) no lo regenera
 salvo que se use `init --force`.*
+
+<!-- CONTEXTBASE:SYNC:START -->
+## Contexto Técnico Sincronizado (auto)
+> Generado por `contextbase sync`. No editar dentro de este bloque: se reemplaza completo.
+- **Versión:** 0.1.0
+- **Ecosistema:** Python
+- **Frameworks:** Librerías estándar / Vanilla
+- **Lenguajes dominantes:** Python (59), Markdown (19), JavaScript (11), JSON (9), Shell (8)
+- **Dependencias:** typer, pydantic, sqlalchemy, pytest, rich, pyyaml
+- **Scripts:** sin scripts
+- **Directorios raíz:** .kilo, .kilocode, .opencode, assets, config, contextbase, data, docs, research, scripts
+<!-- CONTEXTBASE:SYNC:END -->

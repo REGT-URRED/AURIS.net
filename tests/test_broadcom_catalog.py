@@ -150,3 +150,82 @@ def test_cli_modos_excluyentes():
     assert result.exit_code == 1
     assert "mutuamente" in result.output
     assert "excluyentes" in result.output
+
+
+# ── Evaluacion pasiva desde captura (broadcom --pcap) ──────────────────────
+
+def _beacon_pcap(path, bssid, ssid, channel, extra_ies=b"", vendor_ies=None):
+    """Escribe un pcap clasico con radiotap + un beacon 802.11."""
+    import struct
+
+    def ie(element_id, payload):
+        return bytes([element_id, len(payload)]) + payload
+
+    frame = bytearray()
+    frame += struct.pack("<H", 0x0080)  # frame control: management / beacon
+    frame += struct.pack("<H", 0)  # duration
+    frame += b"\xff" * 6  # addr1 (broadcast)
+    frame += bytes.fromhex(bssid.replace(":", ""))  # addr2
+    frame += bytes.fromhex(bssid.replace(":", ""))  # addr3
+    frame += struct.pack("<H", 0)  # sequence control
+    frame += ie(0, ssid.encode())
+    frame += ie(3, bytes([channel]))
+    frame += extra_ies
+    if vendor_ies:
+        frame += vendor_ies
+
+    radiotap = struct.pack("<BBHI", 0, 0, 8, 0)  # version, pad, len, present flags
+    packet = radiotap + bytes(frame)
+
+    with open(path, "wb") as handle:
+        handle.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 127))
+        handle.write(struct.pack("<IIII", 0, 0, len(packet), len(packet)))
+        handle.write(packet)
+
+
+def test_passive_assessment_detects_broadcom_ie(tmp_path):
+    capture = tmp_path / "cap.pcap"
+    vendor_ies = bytes([221, 9]) + bytes.fromhex("00101802") + b"\x01\x02\x03\x04\x05"
+    _beacon_pcap(str(capture), "aa:bb:cc:dd:ee:ff", "EDWIN 3 2.4G", 11, vendor_ies=vendor_ies)
+
+    items = broadcom.assess_capture(str(capture))
+    assert len(items) == 1
+    item = items[0]
+    assert item.ssid == "EDWIN 3 2.4G"
+    assert item.channel == 11
+    assert "broadcom_proprietary_ie" in item.broadcom_evidence
+    assert item.assessment == "BROADCOM_SDK_EVIDENCE"
+
+
+def test_passive_assessment_without_broadcom_evidence(tmp_path):
+    capture = tmp_path / "cap.pcap"
+    wps_payload = b"\x00\x50\xf2\x04" + b"\x10\x21\x00\x0aRealtek AP"
+    wps_ie = bytes([221, len(wps_payload)]) + wps_payload
+    _beacon_pcap(str(capture), "7c:db:98:2a:1d:9f", "ALEXANDRA", 1, vendor_ies=wps_ie)
+
+    items = broadcom.assess_capture(str(capture))
+    assert len(items) == 1
+    item = items[0]
+    assert item.wps_advertised is True
+    assert item.vendor == "Realtek AP"
+    assert item.broadcom_evidence == ()
+    assert item.assessment == "NO_BROADCOM_EVIDENCE"
+
+
+def test_passive_assessment_rejects_non_radiotap(tmp_path):
+    capture = tmp_path / "bad.pcap"
+    import struct
+
+    with open(capture, "wb") as handle:
+        handle.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+    with pytest.raises(ValueError):
+        broadcom.assess_capture(str(capture))
+
+
+def test_cli_broadcom_pcap_mode(tmp_path):
+    capture = tmp_path / "cap.pcap"
+    _beacon_pcap(str(capture), "aa:bb:cc:dd:ee:ff", "TOPER", 6)
+
+    result = CliRunner().invoke(app, ["broadcom", "--pcap", str(capture)])
+    assert result.exit_code == 0
+    assert "TOPER" in result.stdout
