@@ -1112,6 +1112,13 @@ def run_all(
                 raise typer.Exit(3)
 
     finally:
+        # El lease se libera SIEMPRE antes de restaurar: si el restore tarda
+        # o es interrumpido (2do Ctrl+C), el guardian debe poder limpiar por
+        # failsafe y no esperar un lease fantasma a expirar.
+        try:
+            fieldlease.release()
+        except Exception:
+            pass
         # Siempre restaurar la interfaz y NetworkManager, incluso si enable
         # falló a medias (nm_touched=True pero mon_iface=None).
         if not dry_run and (mon_iface or nm_touched):
@@ -1121,10 +1128,6 @@ def run_all(
             disable_monitor_mode(
                 mon_iface or iface, original_iface=iface, ensure_nm=True
             )
-        try:
-            fieldlease.release()
-        except Exception:
-            pass
 
 
 if __name__ == "__main__":

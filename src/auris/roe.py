@@ -115,32 +115,43 @@ def evidence_dir(run_id: str) -> str:
 
 
 def write_evidence_manifest(run_dir: str) -> Dict[str, str]:
-    """SHA256 de cada archivo de evidence/<id>/ → SHA256SUMS (+ dict)."""
+    """SHA256 de cada archivo de evidence/<id>/ (incl. subdirectorios) → SHA256SUMS (+ dict).
+
+    Devuelve {} si SHA256SUMS no puede escribirse: un manifiesto sin sello
+    es peor que ninguno (falsa cadena de custodia). El caller trata {} como
+    "no sellar" y no imprime el mensaje de sellado.
+    """
     manifest: Dict[str, str] = {}
     try:
-        entries = sorted(os.listdir(run_dir))
+        for root, _dirs, files in os.walk(run_dir):
+            for name in sorted(files):
+                if name == "SHA256SUMS":
+                    continue
+                path = os.path.join(root, name)
+                rel = os.path.relpath(path, run_dir).replace(os.sep, "/")
+                try:
+                    h = hashlib.sha256()
+                    with open(path, "rb") as f:
+                        for chunk in iter(lambda: f.read(65536), b""):
+                            h.update(chunk)
+                    manifest[rel] = h.hexdigest()
+                except OSError:
+                    continue
     except OSError:
-        return manifest
-    for name in entries:
-        if name == "SHA256SUMS":
-            continue
-        path = os.path.join(run_dir, name)
-        if not os.path.isfile(path):
-            continue
-        h = hashlib.sha256()
-        try:
-            with open(path, "rb") as f:
-                for chunk in iter(lambda: f.read(65536), b""):
-                    h.update(chunk)
-            manifest[name] = h.hexdigest()
-        except OSError:
-            continue
+        return {}
+    sums_path = os.path.join(run_dir, "SHA256SUMS")
+    tmp = sums_path + ".tmp"
     try:
-        with open(os.path.join(run_dir, "SHA256SUMS"), "w") as f:
-            for name, digest in manifest.items():
+        with open(tmp, "w") as f:
+            for name, digest in sorted(manifest.items()):
                 f.write(f"{digest}  {name}\n")
+        os.replace(tmp, sums_path)
     except OSError:
-        pass
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return {}
     return manifest
 
 
