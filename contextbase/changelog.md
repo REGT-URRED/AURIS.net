@@ -6,12 +6,13 @@ evolución del sistema. Formato basado en Keep a Changelog.
 ---
 
 ## Cambios Realizados
+- [2026-11-12] [commit] c1ed681 feat(qa): cierre de la ola de endurecimiento y redeploy de campo
 - [2026-11-12] QA 2026-11-12 (olea completa): endurecimiento de fallos y validacion. Implementado: BSSID/canal validados (fail-closed antes de tocar aire), scope YAML no-dict sin traceback, filtro de scope case-insensitive, live sin herramientas -> Exit 2 (nunca datos demo), resume validado contra scope (cadena de custodia), pcap truncado/incl_len imposible -> ValueError limpio, hashcat --outfile-format=3 (PSK con ':' ya no se trunca), artefactos con credenciales 0600 + escritura atomica, escape rich + sanitizacion MD/CSV de SSID, gate de MAC fail-closed (strict), --force-roe deja rastro en data/roe_bypass.log, SQLite WAL + busy_timeout, lease con PID (release no deslinca el ajeno), db-init saltea filas sin OUI, guardian difiere restore con captura viva (max 12 ticks) + heartbeat guardian.hb. Tests: 183 passed, 14 skipped (tests/test_guards.py nuevo + tests/test_resilience.py). Docs: matriz-validacion-auris-2026-11-12.md y estrategia-implementacion.md actualizados.
 - [2026-11-12] [commit] d525928 docs(contextbase): record commit 23862cc
 - [2026-11-12] [commit] 23862cc feat(qa): validation matrix, failure-path hardening and resilience tests
 - [2026-11-12] [commit] 7abdb3b docs(contextbase): record field-hardening commit e2bd4ed
 - [2026-11-12] [commit] e2bd4ed feat(field): field-hardening from Kali 2026-11-12 audit
-- [2026-11-12] [auto] Sincronización automática de archivos modificados: scripts/auris_field_redeploy.sh
+- [2026-11-12] [auto] Sincronización automática de archivos modificados: .pytest_cache/v/cache/nodeids
 
 ### 2026-11-12 - Auditoria de campo Kali (ALEXANDRA) y tooling ath9k
 
