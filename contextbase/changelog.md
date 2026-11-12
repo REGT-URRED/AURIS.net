@@ -6,6 +6,8 @@ evolución del sistema. Formato basado en Keep a Changelog.
 ---
 
 ## Cambios Realizados
+- [2026-11-12] [commit] 23862cc feat(qa): validation matrix, failure-path hardening and resilience tests
+- [2026-11-12] [commit] 7abdb3b docs(contextbase): record field-hardening commit e2bd4ed
 - [2026-11-12] [commit] e2bd4ed feat(field): field-hardening from Kali 2026-11-12 audit
 - [2026-11-12] [auto] Sincronización automática de archivos modificados: .pytest_cache/v/cache/nodeids
 
