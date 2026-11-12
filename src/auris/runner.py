@@ -217,6 +217,17 @@ def _extract_hashcat_key(hash_path: str) -> Optional[str]:
     """Ejecuta hashcat --show para recuperar la contraseña en texto claro obtenida."""
     if not _tool_available("hashcat"):
         return None
+    # Preferir --outfile-format=3 (solo la clave): elimina la ambiguedad del
+    # ultimo ':' cuando la PSK contiene ':' (artefacto forense incorrecto).
+    res = _run_tool(
+        ["hashcat", "-m", "22000", hash_path, "--show", "--outfile-format=3"], timeout=10
+    )
+    stdout = (res.get("stdout") or "").strip()
+    if res.get("returncode") == 0 and stdout:
+        key = stdout.splitlines()[0].rstrip("\r\n")
+        if key:
+            return key
+    # Fallback legado (PSKs con ':' se truncan aqui; documentado).
     res = _run_tool(["hashcat", "-m", "22000", hash_path, "--show"], timeout=10)
     stdout = res.get("stdout", "").strip()
     if stdout:
@@ -459,7 +470,7 @@ def _channel_arg(channel: int) -> str:
         ch = int(channel)
     except (TypeError, ValueError):
         ch = 6
-    if ch < 1:
+    if ch < 1 or ch > 233:
         ch = 6
     return f"{ch}a" if ch <= 14 else f"{ch}b"
 
@@ -471,6 +482,13 @@ def _target_bpf(target: "TargetInfo", run_dir: str, prefix: str) -> Optional[str
         return None
     bpf_path = os.path.join(run_dir, f"{prefix}.bpf")
     mac = target.bssid
+    import re
+
+    if not isinstance(mac, str) or not re.fullmatch(
+        r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", mac
+    ):
+        # BSSID inválido: sin filtro (captura por canal), jamás argv raro
+        return None
     filt = (
         f"wlan addr1 {mac} or wlan addr2 {mac} or wlan addr3 {mac} "
         f"or (wlan type mgt and wlan subtype probe-req)"

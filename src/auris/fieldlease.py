@@ -16,6 +16,7 @@ rely on its own failsafe.
 import os
 import threading
 import time
+from typing import Optional
 
 LEASE_PATH = os.environ.get("AURIS_FIELD_LEASE", "/var/run/auris/radio.lease")
 TTL_SEC = 300
@@ -28,11 +29,11 @@ _thread = None
 def _write(expire: int) -> bool:
     target = LEASE_PATH
     parent = os.path.dirname(target) or "."
-    tmp = target + ".tmp"
+    tmp = target + f".tmp.{os.getpid()}"
     try:
         os.makedirs(parent, exist_ok=True)
         with open(tmp, "w", encoding="ascii") as handle:
-            handle.write(f"expire={int(expire)}\n")
+            handle.write(f"expire={int(expire)}\npid={os.getpid()}\n")
         os.replace(tmp, target)
         return True
     except OSError:
@@ -41,6 +42,20 @@ def _write(expire: int) -> bool:
         except OSError:
             pass
         return False
+
+
+def _lease_pid() -> Optional[int]:
+    try:
+        with open(LEASE_PATH, encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("pid="):
+                    try:
+                        return int(line.split("=", 1)[1].strip())
+                    except ValueError:
+                        return None
+    except OSError:
+        return None
+    return None
 
 
 def _refresh_loop() -> None:
@@ -60,9 +75,15 @@ def acquire() -> bool:
 
 
 def release() -> None:
-    """Stop the refresher and remove the lease file."""
+    """Stop the refresher and remove the lease file.
+
+    Solo borra leases que escribe esta instancia: dos AURIS concurrentes no
+    pueden deslincar el lease ajeno (si pertenece a otro PID, se deja: su
+    propio refresher lo extiende y quien lo posea lo borra)."""
     _stop.set()
     try:
-        os.remove(LEASE_PATH)
+        owner = _lease_pid()
+        if owner is None or owner == os.getpid():
+            os.remove(LEASE_PATH)
     except OSError:
         pass

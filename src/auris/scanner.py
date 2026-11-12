@@ -244,7 +244,8 @@ def _scan_wash(iface: str, duration: int) -> List[Dict[str, Any]]:
 # ── Función pública principal ─────────────────────────────────────────────────
 
 def scan_networks(iface: str, duration: int = 60,
-                  on_progress: Optional[Callable] = None) -> List[Dict[str, Any]]:
+                  on_progress: Optional[Callable] = None,
+                  allow_demo: bool = True) -> List[Dict[str, Any]]:
     """
     Escanea el aire y retorna una lista de redes detectadas.
 
@@ -261,6 +262,10 @@ def scan_networks(iface: str, duration: int = 60,
     wash_available     = shutil.which("wash") is not None
 
     if not airodump_available and not wash_available:
+        if not allow_demo:
+            raise RuntimeError(
+                "airodump-ng y wash no disponibles — instala aircrack-ng/reaver"
+            )
         console.print("  [yellow]airodump-ng y wash no disponibles — modo demo[/yellow]")
         return _demo_targets()
 

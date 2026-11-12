@@ -14,7 +14,8 @@ def test_field_lease_acquire_release(tmp_path, monkeypatch):
     assert fieldlease.acquire() is True
     content = lease.read_text(encoding="ascii")
     assert content.startswith("expire=")
-    assert int(content.strip().split("=")[1]) > 0
+    first_line = content.splitlines()[0]
+    assert int(first_line.split("=")[1]) > 0
     assert _thread_is_alive(fieldlease) is True
     fieldlease.release()
     assert not lease.exists()

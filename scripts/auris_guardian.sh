@@ -12,6 +12,16 @@ INTERVAL="${AURIS_GUARDIAN_INTERVAL:-10}"
 
 log() { echo "$(date -Iseconds) [guardian] $*" >> "$LOG"; }
 
+mkdir -p "$(dirname "$LEASE")" "$(dirname "$LOG")" 2>/dev/null || true
+
+capture_alive() {
+  pgrep -x hcxdumptool >/dev/null 2>&1 && return 0
+  pgrep -x airodump-ng >/dev/null 2>&1 && return 0
+  pgrep -x reaver >/dev/null 2>&1 && return 0
+  pgrep -x bully >/dev/null 2>&1 && return 0
+  return 1
+}
+
 find_monitors() {
   iw dev 2>/dev/null | awk '
     /^[[:space:]]*Interface/ { iface=$2 }
@@ -66,6 +76,7 @@ restore_managed() {
 
 log "started (interval=${INTERVAL}s lease=$LEASE request=$REQUEST)"
 last_net_check=0
+capture_defer=0
 while true; do
   now=$(date +%s)
 
@@ -90,6 +101,7 @@ while true; do
       fi
     fi
   fi
+  touch /var/run/auris/guardian.hb 2>/dev/null || true
   if [ -f "$REQUEST" ]; then
     log "restore.request flag present -> restore"
     if restore_managed; then rm -f "$REQUEST" "$LEASE"; log "restore OK (flag)"; fi
@@ -98,12 +110,26 @@ while true; do
   fi
   ex=$(lease_expire)
   if [ "$ex" -gt 0 ] && [ "$now" -ge "$ex" ]; then
+    if capture_alive && [ "$capture_defer" -lt 12 ]; then
+      capture_defer=$(( capture_defer + 1 ))
+      log "lease expired but a capture is alive -> deferring restore ($capture_defer/12)"
+      sleep "$INTERVAL"
+      continue
+    fi
+    capture_defer=0
     log "lease expired (expire=$ex now=$now) -> restore"
     if restore_managed; then rm -f "$LEASE"; log "restore OK (lease)"; fi
     sleep "$INTERVAL"
     continue
   fi
   if [ ! -f "$LEASE" ] && [ -n "$(find_monitors)" ]; then
+    if capture_alive && [ "$capture_defer" -lt 12 ]; then
+      capture_defer=$(( capture_defer + 1 ))
+      log "failsafe deferred ($capture_defer/12): capture in progress without lease"
+      sleep "$INTERVAL"
+      continue
+    fi
+    capture_defer=0
     log "failsafe: monitor active with no lease -> restore"
     restore_managed && log "restore OK (failsafe)"
     sleep "$INTERVAL"

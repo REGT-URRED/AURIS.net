@@ -12,6 +12,7 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn, BarColumn
 from rich.rule import Rule
 from rich import box
+from rich.markup import escape
 
 console = Console(highlight=False)
 
@@ -49,13 +50,13 @@ def print_targets_table(targets: List[Dict[str, Any]]):
         enc_color = "red" if enc in ("Open", "WEP") else ("yellow" if enc == "WPA" else "green")
         table.add_row(
             str(i),
-            t.get("bssid", "?"),
-            t.get("ssid", "?"),
-            str(t.get("channel", "?")),
+            escape(str(t.get("bssid", "?"))),
+            escape(str(t.get("ssid", "?"))),
+            escape(str(t.get("channel", "?"))),
             f"[{enc_color}]{enc}[/{enc_color}]",
             wps_str,
-            f"{t.get('signal_strength', 0)} dBm",
-            t.get("brand", "?"),
+            escape(str(t.get("signal_strength", 0))) + " dBm",
+            escape(str(t.get("brand", "?"))),
         )
 
     console.print(table)

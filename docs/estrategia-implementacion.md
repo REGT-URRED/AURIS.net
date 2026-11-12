@@ -96,5 +96,9 @@ Las marcas [DONE] están aplicadas en este commit; el resto es backlog.
 
 Completo cuando: (1) cada UNHAPPY/HYPO crítico tiene mecanismo de captura,
 (2) log estructurado con trace_id, (3) test automatizado asociado.
-Estado: 3 items DONE + tests (U-11/U-16/U-17 y U-25, suite 169 verde);
-13 items con mecanismo y snippet definidos; resto en backlog priorizado.
+Estado final (olea QA 2026-11-12): **suite 183 passed / 14 skipped**.
+Los ítems U-01, U-04, U-05, U-06, U-07, U-10, U-12, U-13, U-14, U-16, U-17, U-18,
+U-20, U-22, U-23, U-24, U-25, U-27, U-28, U-29, U-31, U-32, U-33, HYPO-03,
+HYPO-06, HYPO-07, HYPO-08, HYPO-09, HYPO-10, HYPO-11 quedan implementados;
+los tests nuevos viven en `tests/test_guards.py` y `tests/test_resilience.py`.
+Pendientes aceptados (con rationale, no deuda oculta): U-26, HYPO-02, HYPO-04, U-34.

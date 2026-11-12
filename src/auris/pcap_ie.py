@@ -99,7 +99,14 @@ def iter_beacons(path: str) -> Iterator[BeaconFrame]:
             except EOFError:
                 return
             incl_len = struct.unpack(endian + "I", packet_header[8:12])[0]
-            data = _read_exact(handle, incl_len)
+            if incl_len > 262144:
+                raise ValueError(
+                    f"pcap corrupto (incl_len {incl_len} imposible)"
+                )
+            try:
+                data = _read_exact(handle, incl_len)
+            except EOFError as exc:
+                raise ValueError("pcap truncated") from exc
             if len(data) < 8:
                 continue
             radiotap_len = struct.unpack("<H", data[2:4])[0]

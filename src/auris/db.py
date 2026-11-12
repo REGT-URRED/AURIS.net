@@ -117,7 +117,13 @@ class PhaseResult(Base):
     timestamp = Column(DateTime, default=datetime.utcnow)
 
 def init_db(db_path: str):
-    engine = create_engine(f'sqlite:///{db_path}')
+    # WAL + busy_timeout: dos instancias no se rebotan en "database is locked"
+    engine = create_engine(
+        f'sqlite:///{db_path}',
+        connect_args={"timeout": 10},
+    )
+    with engine.connect() as cx:
+        cx.exec_driver_sql("PRAGMA journal_mode=WAL")
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine)
     return Session()

@@ -16,6 +16,36 @@ from datetime import datetime
 from typing import List, Dict, Any, Optional
 
 
+def _md(value) -> str:
+    """Sanitiza celdas markdown contra ruptura de tabla/backpressure."""
+    if value is None:
+        return "?"
+    s = str(value)
+    return s.replace("|", "\|").replace("`", "'").replace("\n", " ").replace("\r", " ").strip()
+
+
+def _csv(value) -> str:
+    """Sanitiza celdas CSV: sin ';' ni saltos de línea."""
+    if value is None:
+        return "?"
+    return str(value).replace(";", ",").replace("\n", " ").replace("\r", " ")
+
+
+def _atomic_write_private(path: str, content: str) -> None:
+    """Escritura atómica (tmp+replace) y 0600: artefactos con credenciales."""
+    dirname = os.path.dirname(path)
+    if dirname:
+        os.makedirs(dirname, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 # ── Mapeo MITRE ATT&CK + D3FEND ───────────────────────────────────────────────
 MITRE_ATTACK = {
     "CAPTURE_HANDSHAKE": {
@@ -259,10 +289,10 @@ def _collect_credentials(session_results: List[Dict[str, Any]]) -> List[Dict[str
             continue
         creds.append(
             {
-                "ssid": r.get("ssid", "?"),
-                "bssid": r.get("bssid", "?"),
-                "key": key,
-                "tipo": r.get("key_type") or "WPA-PSK",
+                "ssid": _md(r.get("ssid", "?")),
+                "bssid": _md(r.get("bssid", "?")),
+                "key": _md(key),
+                "tipo": _md(r.get("key_type") or "WPA-PSK"),
                 "metodo": _credential_method(r.get("key_type")),
             }
         )
@@ -287,6 +317,15 @@ def _verified_vulnerabilities(result: Dict[str, Any]) -> List[str]:
     return out
 
 
+def _md_row(r: Dict[str, Any]) -> Dict[str, Any]:
+    """Copia superficial con campos de texto saneados para markdown."""
+    r = dict(r)
+    for k in ("ssid", "bssid", "encryption", "brand", "recovered_key", "key_type", "channel"):
+        if k in r and r[k] is not None:  # None debe seguir falsy (ni clave ni markup)
+            r[k] = _md(r[k])
+    return r
+
+
 def generate_markdown_report(
     session_results: List[Dict[str, Any]],
     scope: Dict[str, Any],
@@ -295,6 +334,7 @@ def generate_markdown_report(
     """
     Genera el informe académico completo en formato Markdown con evidencia de contraseñas.
     """
+    session_results = [_md_row(r) for r in session_results]
     now = datetime.now()
     timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
     date_str = now.strftime("%Y-%m-%d")
@@ -675,10 +715,7 @@ def generate_markdown_report(
 
     content = "\n".join(lines)
 
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as f:
-        f.write(content)
-
+    _atomic_write_private(output_path, content)
     return output_path
 
 
@@ -722,9 +759,10 @@ def generate_json_report(
             "recovered_credentials": recovered_creds,
         },
     }
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2, default=str, ensure_ascii=False)
+    _atomic_write_private(
+        output_path,
+        json.dumps(payload, indent=2, default=str, ensure_ascii=False),
+    )
     return output_path
 
 
@@ -739,8 +777,10 @@ def write_passwords_file(
     creds = _collect_credentials(session_results)
     if not creds:
         return 0
-    with open(output_path, "w", encoding="utf-8") as f:
-        f.write("SSID;BSSID;tipo;clave\n")
-        for c in creds:
-            f.write(f"{c['ssid']};{c['bssid']};{c['tipo']};{c['key']}\n")
+    lines = ["SSID;BSSID;tipo;clave"]
+    for c in creds:
+        lines.append(
+            ";".join(_csv(c[k]) for k in ("ssid", "bssid", "tipo", "key"))
+        )
+    _atomic_write_private(output_path, "\n".join(lines) + "\n")
     return len(creds)

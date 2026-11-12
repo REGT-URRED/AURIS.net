@@ -41,6 +41,13 @@ case "${1:-}" in
     ls -la /var/run/auris/ 2>/dev/null
     echo; echo "--- nmcli ---"
     nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev status
+    echo; echo "--- guardian heartbeat ---"
+    if [ -f /var/run/auris/guardian.hb ]; then
+      hb=$(stat -c %Y /var/run/auris/guardian.hb 2>/dev/null || stat -f %m /var/run/auris/guardian.hb)
+      echo "guardian.hb: $(date -d @$hb)"
+    else
+      echo "(sin heartbeat — guardian caido o no instalado)"
+    fi
     echo; echo "--- guardian service ---"
     systemctl is-active auris-guardian 2>/dev/null
     echo; echo "--- guardian log (tail) ---"

@@ -46,8 +46,9 @@ def list_wireless_ifaces() -> List[str]:
 def is_monitor_mode(iface: str) -> bool:
     """True si `iw <iface> info` reporta tipo monitor."""
     _, info, _ = _run(["iw", iface, "info"])
-    low = info.lower()
-    return "type monitor" in low or "monitor" in low
+    import re
+
+    return bool(re.search(r"^\s*type monitor\b", info or "", re.MULTILINE))
 
 
 def find_monitor_iface(prefer: Optional[str] = None) -> Optional[str]:
@@ -248,7 +249,9 @@ def disable_monitor_mode(mon_iface: str, original_iface: Optional[str] = None,
     Restaura la interfaz a modo managed y NetworkManager (verificado).
     Idempotente: si nada cambió, no toca nada. Retorna True si la red quedó sana.
     """
-    orig = original_iface or mon_iface.replace("mon", "")
+    import re
+
+    orig = original_iface or re.sub(r"mon$", "", mon_iface)
     mon_exists = mon_iface in list_wireless_ifaces()
     orig_exists = orig in list_wireless_ifaces()
     mon_is_mon = mon_exists and is_monitor_mode(mon_iface)

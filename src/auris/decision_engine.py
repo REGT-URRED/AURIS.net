@@ -2,6 +2,11 @@ from typing import List, Dict, Any
 from .models import TargetInfo, Profile, ThreatModelSTRIDE
 
 
+def _enc_upper(target) -> str:
+    """Normaliza cifrado para comparacion ("open"/"OPEN"/"Open"...)."""
+    return (target.encryption or "").strip().upper()
+
+
 def calculate_stride_threat(target: TargetInfo, profile: Profile) -> ThreatModelSTRIDE:
     """Calculates the STRIDE threat model based on target info and profile."""
     stride = ThreatModelSTRIDE()
@@ -21,7 +26,7 @@ def calculate_stride_threat(target: TargetInfo, profile: Profile) -> ThreatModel
             if target.wps_version == "1.0":
                 stride.information_disclosure += 4  # Pixie Dust vulnerable
 
-    if target.encryption in ["WEP", "Open"]:
+    if _enc_upper(target) in ("WEP", "OPEN"):
         stride.spoofing += 10
         stride.tampering += 10
         stride.information_disclosure += 10
@@ -63,7 +68,7 @@ def decide_path(
     if wids_enabled:
         path.append("START_WIDS_MONITORING")
 
-    if target.encryption in ["Open", "WEP"]:
+    if _enc_upper(target) in ("WEP", "OPEN"):
         path.extend(["CLASSIFY_WEAK_CRYPTO", "REPORT"])
         return path
 

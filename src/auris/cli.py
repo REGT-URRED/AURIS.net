@@ -53,7 +53,15 @@ def _load_scope(scope_path: str) -> dict:
         import yaml as _yaml
 
         with open(scope_path) as f:
-            return _yaml.safe_load(f) or {}
+            scope = _yaml.safe_load(f)
+        if scope is None:
+            return {}
+        if not isinstance(scope, dict):
+            console.print(
+                f"[red][ERR][/red] scope.yml corrupto: se esperaba un mapeo YAML, no {type(scope).__name__}"
+            )
+            raise typer.Exit(1)
+        return scope
     except ImportError:
         # Fallback: leer claves simples sin yaml
         scope = {}
@@ -81,7 +89,10 @@ def _apply_scope_filter(raw_targets: list, scope: dict) -> tuple:
     lab_mode = not allowed_bssids or allowed_bssids == ["aa:bb:cc:dd:ee:ff"]
     if lab_mode:
         return raw_targets, 0, True
-    filtered = [t for t in raw_targets if t["bssid"] in allowed_bssids]
+    allowed_set = {str(a).lower() for a in allowed_bssids}
+    filtered = [
+        t for t in raw_targets if str(t.get("bssid", "")).lower() in allowed_set
+    ]
     if allowed_ssids:
         filtered = [t for t in filtered if t.get("ssid") in allowed_ssids]
     if not filtered:
@@ -272,16 +283,34 @@ def db_init():
 
     vendors_csv = os.path.join(project_dir, "data", "seed", "vendors.csv")
     if os.path.isfile(vendors_csv):
+        # Solo columnas del modelo y filas con OUI: una semilla corrupta no
+        # debe abortar la carga con traceback.
+        allowed_cols = {c.name for c in Vendor.__table__.columns}
         with open(vendors_csv, newline="", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             count = 0
+            skipped = 0
             for row in reader:
-                exists = session.query(Vendor).filter_by(oui=row["oui"]).first()
+                oui = (row.get("oui") or "").strip()
+                if not oui:
+                    skipped += 1
+                    continue
+                payload = {
+                    k: v
+                    for k, v in row.items()
+                    if k in allowed_cols and v not in (None, "")
+                }
+                payload["oui"] = oui
+                exists = session.query(Vendor).filter_by(oui=oui).first()
                 if not exists:
-                    session.add(Vendor(**{k: v for k, v in row.items() if v}))
+                    session.add(Vendor(**payload))
                     count += 1
         session.commit()
         console.print(f"[green][+][/green] {count} vendors semilla cargados.")
+        if skipped:
+            console.print(
+                f"[yellow][WARN][/yellow] {skipped} filas de vendors.csv sin OUI fueron omitidas."
+            )
     else:
         console.print("[yellow][WARN][/yellow] data/seed/vendors.csv no encontrado.")
 
@@ -612,6 +641,18 @@ def broadcom_command(
     raise typer.Exit(run.returncode)
 
 
+def _scan_or_exit(scan_iface: str, scan_duration: int, dry_run: bool) -> list:
+    """Escaneo fail-closed en modo live: sin herramientas nunca hay red demo."""
+    try:
+        return scan_networks(scan_iface, scan_duration, allow_demo=dry_run)
+    except RuntimeError as exc:
+        console.print(
+            f"[red][ERR][/red] {exc}\n"
+            "       En un live sin herramientas de captura no se puede auditar honestamente."
+        )
+        raise typer.Exit(2)
+
+
 @app.command(name="run-all")
 def run_all(
     iface: str = typer.Option(
@@ -688,6 +729,26 @@ def run_all(
     project_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
     banner()
 
+    # ── Validación de entradas del operador (fail-closed, sin tocar aire) ─────
+    import re as _re
+
+    if target_bssid and not _re.fullmatch(
+        r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", target_bssid
+    ):
+        console.print(
+            f"[red][ERR][/red] BSSID inválido: {target_bssid!r} "
+            "(formato AA:BB:CC:DD:EE:FF)"
+        )
+        raise typer.Exit(1)
+    if target_channel is not None and not (
+        1 <= target_channel <= 14 or 36 <= target_channel <= 177
+    ):
+        console.print(
+            f"[red][ERR][/red] canal fuera de rango: {target_channel} "
+            "(2.4 GHz 1-14, 5 GHz 36-177)"
+        )
+        raise typer.Exit(1)
+
     from .targeting import affected_models, select_targets
 
     if auto and (target_bssid or targets.strip() or all_targets or not select):
@@ -736,11 +797,31 @@ def run_all(
     if rpath:
         prev = load_session(rpath)
         if prev:
+            # Cadena de custodia mínima: entradas con BSSID válido y dentro
+            # del scope actual. Una sesión ajena/manipulada se descarta.
+            allowed = {str(b).upper() for b in (scope.get("allowed_bssids") or [])}
+            kept, dropped = [], 0
             for r in prev.get("completed", []):
+                bssid = str((r or {}).get("bssid") or "").upper()
+                if not _re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", bssid):
+                    dropped += 1
+                    continue
+                if allowed and allowed != {"AA:BB:CC:DD:EE:FF"} and bssid not in allowed:
+                    console.print(
+                        f"  [yellow][Resume][/yellow] {bssid} fuera del scope — descartada"
+                    )
+                    dropped += 1
+                    continue
                 r["resumed"] = True
-                resumed[(r.get("bssid") or "").upper()] = r
+                resumed[bssid] = r
+                kept.append(r)
             console.print(
-                f"  [cyan][Resume][/cyan] {len(resumed)} APs recuperados de {rpath}"
+                f"  [cyan][Resume][/cyan] {len(kept)} APs verificados contra scope de {rpath}"
+                + (f" ({dropped} descartados)" if dropped else "")
+            )
+        else:
+            console.print(
+                f"  [yellow][Resume][/yellow] sesión ilegible: {rpath} — ignorada"
             )
     sess = new_session(project_dir)
     console.print(f"  [dim]Sesión: {sess['path']}[/dim]")
@@ -824,7 +905,7 @@ def run_all(
                 console.print(
                     f"  [dim]Target fijo: {target_bssid} — resuelto por pasada de scan ({scan_duration}s)[/dim]"
                 )
-                scanned = scan_networks(scan_iface, scan_duration)
+                scanned = _scan_or_exit(scan_iface, scan_duration, dry_run)
                 raw_targets = [
                     t
                     for t in scanned
@@ -840,7 +921,7 @@ def run_all(
             console.print(
                 f"  Escaneando en [cyan]{scan_iface}[/cyan] durante [cyan]{scan_duration}s[/cyan]..."
             )
-            raw_targets = scan_networks(scan_iface, scan_duration)
+            raw_targets = _scan_or_exit(scan_iface, scan_duration, dry_run)
 
         # Filtrar por scope (BSSID y SSID; modo lab solo avisa)
         raw_targets, dropped, lab_mode = _apply_scope_filter(raw_targets, scope)
@@ -1104,7 +1185,7 @@ def run_all(
         # ── Cierre RoE: verificar MAC estable si el scope lo exige ─────────────
         if scope.get("forbid_mac_rotation", False):
             mac_ok, mac_msg = verify_mac_stable(
-                scope.get("iface_red_team", iface), session_mac
+                scope.get("iface_red_team", iface), session_mac, strict=True
             )
             style = "green" if mac_ok else "red"
             console.print(f"  [{style}][RoE][/{style}] {mac_msg}")

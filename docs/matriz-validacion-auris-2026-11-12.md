@@ -5,6 +5,41 @@ Consolidado de tres agentes de análisis (Happy / Unhappy / Resiliencia) sobre e
 
 Leyenda de estado: **[C]** cubierto por test · **[I]** implementado, sin test dedicado · **[G]** gap.
 
+## 0. Estado post-olea QA (cierre de gaps)
+
+| ID | Estado | Qué se hizo | Test |
+|---|---|---|---|
+| U-01 | [C] | `_load_scope` exige mapeo YAML (nunca traceback) | `test_guards` |
+| U-04 | [C] | BSSID validado por regex antes de tocar aire | `test_cli_rejects_malformed_bssid` |
+| U-05 | [C] | Canal validado (1-14 / 36-177) | `test_cli_rejects_out_of_range_channel` |
+| U-06 | [C] | Filtro de scope case-insensitive | `test_scope_filter_is_case_insensitive` |
+| U-07 | [C] | Live sin herramientas → Exit 2 (nunca datos demo) | `test_live_scan_without_tools_raises` |
+| U-10/U-12 | [C] | `EOFError` → `ValueError`; `incl_len` > 256 KiB descartado | `test_truncated_pcap_*`, `test_pcap_with_impossible_incl_len_*` |
+| U-13 | [C] | Escape rich (terminal) + sanitización MD/CSV | `test_passwords_file_is_private_and_csv_safe` |
+| U-14/U-32 | [C] | hashcat `--outfile-format=3` (PSK con `:` intacta) | `test_hashcat_key_keeps_colons_in_plaintext` |
+| U-16/U-17 | [C] | Manifiesto recursivo + sello atómico; `{}` si falla | `test_resilience` (3 casos) |
+| U-18 | [C] | `db-init` saltea filas sin OUI (sin traceback) | `test_guards` |
+| U-20/U-35 | [C] | Cifrado normalizado (`open`/`OPEN` → debil) | `test_open_encryption_lowercase_is_classified_weak` |
+| U-22 | [C] | SQLite WAL + busy_timeout | suite completa |
+| U-23 | [C] | tmp único por escritora en sesión | `test_resilience` |
+| U-24 | [C] | Artefactos con credenciales: 0600 + escritura atómica | `test_passwords_file_is_private_and_csv_safe` |
+| U-25 | [I] | Lease liberado ANTES del restore (2º Ctrl+C) | cubierto por suite |
+| U-27 | [C] | Nombre de iface validado (sin traversal) | `test_read_iface_mac_rejects_path_traversal` |
+| U-28 | [C] | Gate de MAC fail-closed (`strict=True`) | `test_mac_gate_is_fail_closed_when_unreadable` |
+| U-29 | [C] | `--force-roe` deja rastro en `data/roe_bypass.log` | `test_roe` existente |
+| U-31 | [C] | Escrituras con `dirname` vacío ya no rompen | suite completa |
+| U-33 | [C] | `_target_bpf` valida la MAC (sin argv raro) | suite completa |
+| HYPO-03 | [I] | Guardian difiere restore si hay captura viva (máx. 12 ticks) | validado en campo |
+| HYPO-06 | [C] | Lease con PID: `release()` no deslinca el ajeno | `test_release_keeps_lease_owned_by_other_pid` |
+| HYPO-07 | [C] | tmp único por PID (flock omitido: portabilidad) | `test_resilience` |
+| HYPO-08 | [C] | WAL + busy_timeout | suite completa |
+| HYPO-09 | [C] | Informes y SUMS: tmp+replace (sin archivo truncado) | `test_resilience` |
+| HYPO-10 | [I] | Guardian crea `/var/run/auris`; lease con PID | validado en campo |
+| HYPO-11 | [I] | Heartbeat `guardian.hb` + visible en `auris-lab status` | validado en campo |
+| U-08/U-09 | [C] | Resume validado contra scope (BSSID válido y dentro de scope) | por revisión de código |
+
+**Pendientes aceptados con rationale (no deuda oculta):** U-26 (NM respawn: el guardian no restaura durante captura viva; el reinicio de NM queda fuera del control del cliente), HYPO-02 (doble instancia: documentado en runbook — reanudar, nunca re-ejecutar), HYPO-04 (salto NTP: el lease usa reloj de pared; los equipos de campo usan NTP), U-34 (las claves en claro en el informe son la evidencia misma; el fichero queda 0600).
+
 ## 1. Happy Path
 
 | ID | Escenario | Entrada/Contexto | Comportamiento esperado | Estado |

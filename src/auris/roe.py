@@ -44,7 +44,14 @@ def check_time_window(scope: Dict, today: Optional[date] = None) -> Tuple[bool, 
 # ─── Enforcement ─────────────────────────────────────────────────────────────
 
 def read_iface_mac(iface: str) -> Optional[str]:
-    """MAC actual de la interfaz (None si no existe). Solo lectura sysfs."""
+    """MAC actual de la interfaz (None si no existe). Solo lectura sysfs.
+
+    El nombre viene del scope: se valida antes de tocar el filesystem
+    (un valor como '../../etc/passwd' no debe leer nada)."""
+    import re
+
+    if not isinstance(iface, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", iface):
+        return None
     try:
         with open(f"/sys/class/net/{iface}/address") as f:
             return f.read().strip().lower()
@@ -71,9 +78,24 @@ def enforce_scope(scope: Dict, dry_run: bool, force_roe: bool = False,
     if not ok:
         if force_roe:
             # Reloj muerto en campo (CMOS) o ventana desfasada: solo con flag
-            # explícito, aviso fuerte y registro en consola para auditoría.
+            # explícito. El bypass queda REGISTRADO en disco (append-only), no
+            # solo en consola.
             bypassed = True
-            msg = f"VENTANA OMITIDA CON --force-roe ({msg}) — registrar justificación en el acta"
+            try:
+                log_dir = os.path.join(PROJECT_DIR, "data")
+                os.makedirs(log_dir, exist_ok=True)
+                with open(os.path.join(log_dir, "roe_bypass.log"), "a", encoding="utf-8") as f:
+                    import json as _json
+                    from datetime import datetime as _dt
+
+                    f.write(_json.dumps({
+                        "ts": _dt.utcnow().isoformat() + "Z",
+                        "event": "force_roe_window_bypass",
+                        "reason": msg,
+                    }) + "\n")
+            except OSError:
+                pass
+            msg = f"VENTANA OMITIDA CON --force-roe ({msg}) — registrado en data/roe_bypass.log; documenta la justificación en el acta"
         else:
             raise RoEError(f"RoE: {msg}")
 
@@ -93,13 +115,20 @@ def enforce_scope(scope: Dict, dry_run: bool, force_roe: bool = False,
             "window_bypassed": bypassed, "selection_mode": selection_mode}
 
 
-def verify_mac_stable(iface: str, mac_start: Optional[str]) -> Tuple[bool, str]:
-    """forbid_mac_rotation: AURIS nunca rota MAC; verifica que nada externo lo hizo."""
+def verify_mac_stable(
+    iface: str, mac_start: Optional[str], strict: bool = False
+) -> Tuple[bool, str]:
+    """forbid_mac_rotation: AURIS nunca rota MAC; verifica que nada externo lo hizo.
+
+    strict=True (modo usado en producción): una MAC ilegible es FALLO, nunca
+    éxito — un gate anti-rotación no debe hacerse fail-open."""
     if mac_start is None:
-        return True, "MAC inicial no legible (entorno sin interfaz) — sin verificación"
+        msg = "MAC inicial no legible (entorno sin interfaz)"
+        return (False, msg) if strict else (True, msg + " — sin verificación")
     now = read_iface_mac(iface)
     if now is None:
-        return True, "interfaz ya no visible al cierre — sin verificación"
+        msg = "interfaz ya no visible al cierre"
+        return (False, msg) if strict else (True, msg + " — sin verificación")
     if now != mac_start:
         return False, f"MAC cambió durante la sesión ({mac_start} → {now})"
     return True, f"MAC estable ({mac_start})"

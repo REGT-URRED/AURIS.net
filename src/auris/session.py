@@ -47,11 +47,16 @@ _WRITE_WARNED = False
 
 
 def _atomic_write(path: str, state: Dict) -> None:
-    tmp = path + ".tmp"
+    # Tmp único por escritora: dos auris sobre la misma sesión no comparten tmp.
+    tmp = path + f".tmp.{os.getpid()}.{time.time_ns()}"
     try:
         with open(tmp, "w") as f:
             json.dump(state, f, indent=2)
         os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
     except OSError as e:
         # FS read-only o disco lleno: la sesión en memoria sigue; se avisa una vez
         global _WRITE_WARNED
